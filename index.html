@@ -1,0 +1,241 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>3枚スプレッド カード占い</title>
+<script src="https://cdn.tailwindcss.com"></script>
+</head>
+<body class="bg-gradient-to-br from-slate-100 to-purple-100 min-h-screen text-gray-800">
+<main class="max-w-4xl mx-auto p-4 sm:p-6">
+  <header class="mb-5">
+    <h1 class="text-2xl sm:text-3xl font-bold text-purple-800">3枚スプレッド カード占い</h1>
+    <p class="text-sm text-gray-600 mt-1">過去・現在・未来の 3 枚を日付シードで抽選します（同日同結果）。</p>
+    <p class="text-xs text-amber-700 bg-amber-50 border border-amber-200 rounded px-2 py-1 mt-2 inline-block">占いは娯楽・科学的根拠なし</p>
+  </header>
+
+  <section class="bg-white rounded-lg shadow p-4 mb-4">
+    <div class="flex flex-wrap items-center gap-2 mb-3">
+      <label for="seed-input" class="text-sm font-semibold">シード（日付＋追加文字列）</label>
+      <input id="seed-input" type="text" class="border border-gray-300 rounded px-2 py-1 text-sm flex-1 min-w-[180px]" aria-label="シード文字列" />
+      <button id="reroll-btn" class="px-3 py-2 bg-purple-600 hover:bg-purple-700 text-white rounded text-sm" aria-label="再ロール">再ロール</button>
+      <button id="reset-btn" class="px-3 py-2 bg-gray-200 hover:bg-gray-300 rounded text-sm" aria-label="本日の日付に戻す">本日</button>
+      <button id="fav-btn" class="px-3 py-2 bg-yellow-100 hover:bg-yellow-200 border border-yellow-300 rounded text-sm" aria-label="お気に入り保存">★保存</button>
+    </div>
+    <p class="text-xs text-gray-500">シードを変えると別の結果になります。空欄なら本日日付。</p>
+  </section>
+
+  <section id="spread" class="grid grid-cols-1 sm:grid-cols-3 gap-4 mb-4" aria-live="polite">
+    <div class="bg-white rounded shadow p-4 text-center" data-pos="0">
+      <p class="text-xs text-purple-600 font-semibold">過去</p>
+      <div class="my-2 flex justify-center" data-svg></div>
+      <p class="font-bold text-sm" data-name></p>
+      <p class="text-xs text-gray-600 mt-1" data-meaning></p>
+    </div>
+    <div class="bg-white rounded shadow p-4 text-center" data-pos="1">
+      <p class="text-xs text-purple-600 font-semibold">現在</p>
+      <div class="my-2 flex justify-center" data-svg></div>
+      <p class="font-bold text-sm" data-name></p>
+      <p class="text-xs text-gray-600 mt-1" data-meaning></p>
+    </div>
+    <div class="bg-white rounded shadow p-4 text-center" data-pos="2">
+      <p class="text-xs text-purple-600 font-semibold">未来</p>
+      <div class="my-2 flex justify-center" data-svg></div>
+      <p class="font-bold text-sm" data-name></p>
+      <p class="text-xs text-gray-600 mt-1" data-meaning></p>
+    </div>
+  </section>
+
+  <section class="bg-purple-50 border border-purple-200 rounded p-4 mb-4">
+    <h2 class="text-sm font-bold text-purple-800 mb-1">全体の助言</h2>
+    <p id="overall" class="text-sm leading-relaxed"></p>
+  </section>
+
+  <section aria-labelledby="fav-label" class="mb-4">
+    <h2 id="fav-label" class="text-sm font-semibold mb-2">お気に入り（最大 10 件）</h2>
+    <ul id="fav-list" class="space-y-2 text-xs"></ul>
+  </section>
+
+  <p class="text-xs text-gray-500 text-center mt-6 border-t pt-3">本アプリの占い結果は娯楽目的です。科学的根拠はありません。重要な判断は専門家にご相談ください。特定のタロットデッキ・絵柄は使用していません（記号のみ）。</p>
+</main>
+
+<script>
+// 大アルカナ 22 枚（伝統的名称・公有）
+const MAJOR = [
+  { name: '愚者', meaning: '新たな旅立ち。無垢な好奇心と自由な選択が幸運を呼ぶ暗示。', sym: 'fool' },
+  { name: '魔術師', meaning: '創造の力と意志。自分のリソースを使い切る決断が前進を生む。', sym: 'magician' },
+  { name: '女教皇', meaning: '直感と静かな知性。秘密や内なる声に耳を傾けると道が開く。', sym: 'priestess' },
+  { name: '女帝', meaning: '豊穣と育成。慈しむ姿勢が周囲との関係を実りあるものに変える。', sym: 'empress' },
+  { name: '皇帝', meaning: '秩序と統率。基盤を固め責任を担う姿が信頼を引き寄せる象徴。', sym: 'emperor' },
+  { name: '法王', meaning: '伝統と学び。先人の知恵に従う柔軟さが長期的な安定をもたらす。', sym: 'hierophant' },
+  { name: '恋人', meaning: '選択と調和。価値観の一致を確かめる対話が縁を確かなものにする。', sym: 'lovers' },
+  { name: '戦車', meaning: '前進と勝利。意志を一点に集中させると障壁は自然に崩れていく。', sym: 'chariot' },
+  { name: '力', meaning: '内なる強さ。柔らかさと粘り強さが真の力として実を結ぶ局面。', sym: 'strength' },
+  { name: '隠者', meaning: '内省と孤独の灯。一人の時間が次の道を照らす重要な手がかりに。', sym: 'hermit' },
+  { name: '運命の輪', meaning: '転機と循環。流れに身を任せつつ機を捉える視点が運を呼ぶ。', sym: 'wheel' },
+  { name: '正義', meaning: '公正と判断。感情を脇に置き事実で測ると物事は正しく収まる。', sym: 'justice' },
+  { name: '吊られた男', meaning: '視点の転換。立ち止まり別角度から眺めると新たな解が見える。', sym: 'hanged' },
+  { name: '死神', meaning: '終わりと再生。手放すことで初めて次の段階の扉が開かれる暗示。', sym: 'death' },
+  { name: '節制', meaning: '調和と中庸。極端を避け混ぜ合わせる技術が穏やかな結果を生む。', sym: 'temperance' },
+  { name: '悪魔', meaning: '執着と束縛。自分を縛るものを見抜けば自由は取り戻せる兆候。', sym: 'devil' },
+  { name: '塔', meaning: '崩壊と気付き。古い構造の崩れは新しい土台を築く好機でもある。', sym: 'tower' },
+  { name: '星', meaning: '希望と再生。小さな光に従い続ければ確かな未来が形になっていく。', sym: 'star' },
+  { name: '月', meaning: '幻想と不安。霧の中でも一歩ずつ進めば形は徐々に見えてくる。', sym: 'moon' },
+  { name: '太陽', meaning: '成功と祝福。素直な喜びを表すことが周囲の幸運も連れてくる。', sym: 'sun' },
+  { name: '審判', meaning: '覚醒と決断。過去を見直し新たな使命に応える時が訪れている。', sym: 'judgement' },
+  { name: '世界', meaning: '完成と統合。これまでの努力が形になり次の旅への扉が開く節目。', sym: 'world' }
+];
+// 小アルカナ 56 枚（4 スート × 14 ランク・記号のみ・公有数字名）
+const SUITS = [
+  { name: '剣', sym: 'sword', meaning_base: '思考・判断・葛藤' },
+  { name: '聖杯', sym: 'cup', meaning_base: '感情・愛情・人間関係' },
+  { name: '棒', sym: 'wand', meaning_base: '情熱・行動・創造' },
+  { name: '円盤', sym: 'pent', meaning_base: '物質・仕事・安定' }
+];
+const RANKS = ['エース','2','3','4','5','6','7','8','9','10','小姓','騎士','女王','王'];
+const RANK_MEANING = [
+  '始まりの兆し','均衡と二択','成長と協力','安定と停滞','変動と挑戦','調和と贈与',
+  '内省と幻','努力と再起','満足と充足','完成と循環','学びの姿勢','行動の使者',
+  '成熟と寛容','支配と完成'
+];
+
+function buildDeck() {
+  const minor = [];
+  SUITS.forEach(s => {
+    RANKS.forEach((r, i) => {
+      minor.push({
+        name: s.name + 'の' + r,
+        meaning: s.meaning_base + 'に関わる「' + RANK_MEANING[i] + '」を表す一枚。',
+        sym: s.sym,
+        rank: i
+      });
+    });
+  });
+  return MAJOR.concat(minor);
+}
+const DECK = buildDeck();
+
+// シンボル SVG
+function svgSym(sym, rank) {
+  const base = (inner) => `<svg viewBox="0 0 80 120" class="w-20 h-32" role="img" aria-label="カード絵柄">
+    <rect x="2" y="2" width="76" height="116" rx="6" fill="#fff" stroke="#7c3aed" stroke-width="2"/>
+    ${inner}
+  </svg>`;
+  const palette = {
+    sword:  '<line x1="40" y1="20" x2="40" y2="90" stroke="#475569" stroke-width="3"/><polygon points="35,90 45,90 40,100" fill="#475569"/><line x1="28" y1="30" x2="52" y2="30" stroke="#475569" stroke-width="3"/>',
+    cup:    '<path d="M28 40 Q40 70 52 40 Z" fill="#f59e0b" stroke="#b45309" stroke-width="2"/><rect x="36" y="70" width="8" height="14" fill="#b45309"/><rect x="30" y="84" width="20" height="4" fill="#b45309"/>',
+    wand:   '<line x1="30" y1="90" x2="55" y2="30" stroke="#92400e" stroke-width="4"/><circle cx="55" cy="30" r="6" fill="#16a34a"/><circle cx="48" cy="40" r="4" fill="#16a34a"/>',
+    pent:   '<circle cx="40" cy="60" r="22" fill="#fde68a" stroke="#92400e" stroke-width="2"/><polygon points="40,44 44,56 56,56 46,64 50,76 40,68 30,76 34,64 24,56 36,56" fill="#92400e"/>',
+    fool:      '<circle cx="40" cy="40" r="10" fill="#fbbf24"/><path d="M30 60 L50 60 L45 100 L35 100 Z" fill="#7c3aed"/>',
+    magician:  '<rect x="35" y="20" width="10" height="60" fill="#dc2626"/><circle cx="40" cy="18" r="6" fill="#fde047"/>',
+    priestess: '<path d="M25 30 Q40 10 55 30 L55 90 L25 90 Z" fill="#1e3a8a"/><circle cx="40" cy="55" r="6" fill="#fff"/>',
+    empress:   '<circle cx="40" cy="40" r="14" fill="#ec4899"/><path d="M22 70 Q40 100 58 70 Z" fill="#ec4899"/>',
+    emperor:   '<rect x="28" y="35" width="24" height="50" fill="#991b1b"/><polygon points="28,35 40,20 52,35" fill="#fbbf24"/>',
+    hierophant:'<rect x="30" y="30" width="20" height="60" fill="#9a3412"/><rect x="36" y="20" width="8" height="20" fill="#fbbf24"/>',
+    lovers:    '<circle cx="30" cy="50" r="10" fill="#f9a8d4"/><circle cx="50" cy="50" r="10" fill="#93c5fd"/><path d="M40 75 L36 90 L44 90 Z" fill="#dc2626"/>',
+    chariot:   '<rect x="20" y="60" width="40" height="20" fill="#475569"/><circle cx="28" cy="85" r="6" fill="#1e293b"/><circle cx="52" cy="85" r="6" fill="#1e293b"/>',
+    strength:  '<path d="M25 60 Q40 30 55 60 Q40 90 25 60 Z" fill="#f59e0b"/><circle cx="40" cy="60" r="6" fill="#fff"/>',
+    hermit:    '<path d="M30 30 L50 30 L55 95 L25 95 Z" fill="#6b7280"/><circle cx="40" cy="40" r="6" fill="#fef3c7"/>',
+    wheel:     '<circle cx="40" cy="60" r="22" fill="none" stroke="#0891b2" stroke-width="3"/><line x1="18" y1="60" x2="62" y2="60" stroke="#0891b2" stroke-width="2"/><line x1="40" y1="38" x2="40" y2="82" stroke="#0891b2" stroke-width="2"/>',
+    justice:   '<line x1="40" y1="20" x2="40" y2="100" stroke="#1f2937" stroke-width="3"/><line x1="20" y1="40" x2="60" y2="40" stroke="#1f2937" stroke-width="3"/><circle cx="22" cy="50" r="6" fill="#fbbf24"/><circle cx="58" cy="50" r="6" fill="#fbbf24"/>',
+    hanged:    '<line x1="40" y1="20" x2="40" y2="60" stroke="#78350f" stroke-width="3"/><circle cx="40" cy="68" r="8" fill="#fbbf24"/><line x1="40" y1="76" x2="40" y2="95" stroke="#1f2937" stroke-width="3"/>',
+    death:     '<circle cx="40" cy="50" r="14" fill="#1f2937"/><rect x="36" y="64" width="8" height="30" fill="#1f2937"/>',
+    temperance:'<path d="M28 40 Q40 70 52 40" fill="none" stroke="#0891b2" stroke-width="3"/><line x1="40" y1="40" x2="40" y2="90" stroke="#0891b2" stroke-width="2"/>',
+    devil:     '<polygon points="30,30 50,30 40,50" fill="#991b1b"/><circle cx="40" cy="70" r="14" fill="#1f2937"/>',
+    tower:     '<rect x="32" y="30" width="16" height="60" fill="#6b7280"/><polygon points="30,30 50,30 40,18" fill="#dc2626"/>',
+    star:      '<polygon points="40,30 44,46 60,46 47,56 52,72 40,62 28,72 33,56 20,46 36,46" fill="#fde047"/>',
+    moon:      '<path d="M50 30 A20 20 0 1 0 50 90 A14 14 0 1 1 50 30 Z" fill="#e0e7ff"/>',
+    sun:       '<circle cx="40" cy="60" r="14" fill="#facc15"/><g stroke="#facc15" stroke-width="3"><line x1="40" y1="30" x2="40" y2="40"/><line x1="40" y1="80" x2="40" y2="90"/><line x1="10" y1="60" x2="20" y2="60"/><line x1="60" y1="60" x2="70" y2="60"/></g>',
+    judgement: '<path d="M25 50 L55 50 L55 90 L25 90 Z" fill="#fbbf24"/><path d="M40 30 L48 50 L32 50 Z" fill="#fbbf24"/>',
+    world:     '<ellipse cx="40" cy="60" rx="22" ry="28" fill="none" stroke="#16a34a" stroke-width="3"/><circle cx="40" cy="60" r="6" fill="#16a34a"/>'
+  };
+  return base(palette[sym] || palette.fool);
+}
+
+function mulberry32(seed) {
+  return function() {
+    let t = (seed += 0x6D2B79F5);
+    t = Math.imul(t ^ (t >>> 15), t | 1);
+    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+function hashSeed(s) {
+  let h = 2166136261;
+  for (let i = 0; i < s.length; i++) { h ^= s.charCodeAt(i); h = Math.imul(h, 16777619); }
+  return h >>> 0;
+}
+function todayStr() {
+  const d = new Date();
+  return d.getFullYear() + '-' + String(d.getMonth()+1).padStart(2,'0') + '-' + String(d.getDate()).padStart(2,'0');
+}
+
+function draw(seedStr) {
+  const r = mulberry32(hashSeed(seedStr));
+  const pool = DECK.slice();
+  const picks = [];
+  for (let i = 0; i < 3; i++) {
+    const idx = Math.floor(r() * pool.length);
+    picks.push(pool.splice(idx, 1)[0]);
+  }
+  const OPEN = ['今は','まずは','焦らず','直感を信じて','静かに','大胆に','一歩ずつ'];
+  const VERB = ['動いて','整えて','見直して','耳を澄ませて','受け入れて','選んで','歩いて','休んで'];
+  const TAIL = ['みると吉。','ことが鍵。','と運が開く。','と心が軽く。','と発見あり。'];
+  const advice = OPEN[Math.floor(r()*OPEN.length)] + VERB[Math.floor(r()*VERB.length)] + TAIL[Math.floor(r()*TAIL.length)];
+  return { picks, advice };
+}
+
+const KEY_FAV = 'tarot-3card-fav-v1';
+function loadFavs() { try { return JSON.parse(localStorage.getItem(KEY_FAV)) || []; } catch { return []; } }
+function saveFavs(a) { localStorage.setItem(KEY_FAV, JSON.stringify(a.slice(-10))); }
+
+function render(seedStr) {
+  const { picks, advice } = draw(seedStr);
+  const cards = document.querySelectorAll('#spread > div');
+  picks.forEach((p, i) => {
+    cards[i].querySelector('[data-svg]').innerHTML = svgSym(p.sym, p.rank);
+    cards[i].querySelector('[data-name]').textContent = p.name;
+    cards[i].querySelector('[data-meaning]').textContent = p.meaning;
+  });
+  document.getElementById('overall').textContent = advice + '（シード: ' + seedStr + '）';
+}
+
+function renderFavs() {
+  const favs = loadFavs().slice().reverse();
+  const list = document.getElementById('fav-list');
+  if (favs.length === 0) { list.innerHTML = '<li class="text-gray-400">お気に入りなし</li>'; return; }
+  list.innerHTML = favs.map((f, idx) => `<li class="bg-white rounded shadow px-3 py-2 flex justify-between items-center gap-2">
+    <span class="flex-1"><span class="font-semibold">${f.seed}</span> ／ ${f.cards.join(' → ')}</span>
+    <button data-i="${favs.length-1-idx}" class="text-red-600 hover:underline" aria-label="削除">削除</button>
+  </li>`).join('');
+  list.querySelectorAll('button').forEach(b => b.addEventListener('click', () => {
+    const arr = loadFavs(); arr.splice(parseInt(b.dataset.i), 1); saveFavs(arr); renderFavs();
+  }));
+}
+
+function currentSeed() {
+  const v = document.getElementById('seed-input').value.trim();
+  return v || todayStr();
+}
+
+function init() {
+  document.getElementById('seed-input').value = todayStr();
+  render(currentSeed());
+  renderFavs();
+  document.getElementById('reroll-btn').addEventListener('click', () => render(currentSeed()));
+  document.getElementById('seed-input').addEventListener('keydown', e => { if (e.key === 'Enter') render(currentSeed()); });
+  document.getElementById('reset-btn').addEventListener('click', () => {
+    document.getElementById('seed-input').value = todayStr(); render(currentSeed());
+  });
+  document.getElementById('fav-btn').addEventListener('click', () => {
+    const seed = currentSeed();
+    const { picks } = draw(seed);
+    const favs = loadFavs();
+    favs.push({ seed, cards: picks.map(p => p.name), at: new Date().toISOString() });
+    saveFavs(favs); renderFavs();
+  });
+}
+init();
+</script>
+</body>
+</html>
